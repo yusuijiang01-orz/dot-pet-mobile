@@ -15,6 +15,7 @@ import { createCodexToolBridge } from "./codex-tool-bridge.mjs";
 import { createModelStore, candidates, runWithModels, runCompatibleChat } from "./chat-models.mjs";
 
 import { createVideoPosterLoader } from "./video-poster.mjs";
+import { shouldResumeWeatherForLocation } from "./weather-intent.mjs";
 
 const root = resolve(fileURLToPath(new URL(".", import.meta.url)));
 const port = Number(process.env.DOT_PET_PORT || 8088);
@@ -857,11 +858,8 @@ async function fetchWeatherContext(messages, signal, request) {
   const lastUserIndex = messages.findLastIndex(item => item.role === "user");
   if (lastUserIndex < 0) return "";
   const lastUserText = messages[lastUserIndex].content;
-  const previous = messages.slice(Math.max(0, lastUserIndex - 6), lastUserIndex);
-  const askedWeatherEarlier = previous.some(item => item.role === "user" && /天气|气温|温度|下雨|降雨|预报/u.test(item.content));
-  const assistantAskedLocation = [...previous].reverse().find(item => item.role === "assistant" && /天气|气温/u.test(item.content) && /城市|地点|身处|位于|哪里|告诉我/u.test(item.content));
   const asksWeatherNow = /天气|气温|温度|下雨|降雨|预报/u.test(lastUserText);
-  if (!asksWeatherNow && !(askedWeatherEarlier && assistantAskedLocation)) return "";
+  if (!asksWeatherNow && !shouldResumeWeatherForLocation(messages, lastUserIndex)) return "";
 
   const userLocation = cleanWeatherLocation(lastUserText);
   const rememberedLocation = userLocation.length >= 2 ? "" : findWeatherLocation(messages, lastUserIndex);
