@@ -305,7 +305,12 @@ function mergeSessions(current, incoming) {
     const messages = new Map();
     for (const item of [...(old.messages || []), ...(session.messages || [])]) {
       const key = item.id || `${item.time}|${item.role}|${item.text}`;
-      if ((item.time || 0) > merged.clearedAt) messages.set(key, item);
+      if ((item.time || 0) > merged.clearedAt) {
+        const previous = messages.get(key);
+        // Attribution comes from the completed server turn, not the sync PUT.
+        messages.set(key, previous?.answerRoute && item.role === "assistant" && !item.answerRoute
+          ? { ...item, answerRoute: previous.answerRoute } : item);
+      }
     }
     merged.messages = [...messages.values()].sort((a, b) => a.time - b.time).slice(-300);
     byId.set(session.id, merged);
@@ -999,7 +1004,7 @@ async function startOllama(messages, signal, preference, liveContext = "", tools
     });
     usedFallback = true;
   }
-  return { response, usedFallback };
+  return { response, usedFallback, requestedModel: usedFallback ? fallbackModelName : requestModel };
 }
 
 async function visionModelCapabilityError(signal) {
@@ -1125,6 +1130,7 @@ async function runAgentLoop(messages, signal, preference, liveContext = "", opti
   let finalPart = {};
   let toolCallCount = 0;
   let delegatedCallCount = 0;
+  let answerModel;
   let readyNotified = false;
   const delegateSubagent = async (request, childSignal) => {
     if (delegatedCallCount >= 2) throw new Error("每轮最多协调 2 个子智能体任务。 ");
@@ -1192,6 +1198,7 @@ async function runAgentLoop(messages, signal, preference, liveContext = "", opti
     if (!turnToolCalls.length) {
       assistantReply = sanitizeVisibleAnswer(turnReply);
       finalPart = turnFinalPart;
+      answerModel = upstreamResult.requestedModel;
       break;
     }
 
@@ -1285,7 +1292,7 @@ async function runAgentLoop(messages, signal, preference, liveContext = "", opti
     ? sanitizeWebSearch({ type: allSearchResults.some(item => item.type === "weather") ? "weather" : "search", queries: allSearchResults.flatMap(item => item.queries || [item.query]).filter(Boolean), results: allSearchResults.flatMap(item => item.results || []) })
     : null;
   assistantReply = removeUnverifiableSourceReferences(assistantReply, webSearch);
-  return { assistantReply, finalPart, usedFallback, webSearch, toolEvents };
+  return { assistantReply, finalPart, usedFallback, answerModel, webSearch, toolEvents };
 }
 
 const agentPlanTool = { type: "function", function: { name: "provide_agent_plan", description: "提交一份可执行、可验收的任务计划。", parameters: { type: "object", required: ["title", "steps"], properties: { title: { type: "string" }, steps: { type: "array", minItems: 1, maxItems: 8, items: { type: "object", required: ["title", "goal", "acceptance"], properties: { title: { type: "string" }, goal: { type: "string" }, acceptance: { type: "string" } } } } } } } };
@@ -1771,6 +1778,9 @@ async function handleChat(request, response) {
       }
     };
     let run;
+    let answerRoute;
+    let switched = false;
+    const inferenceStartedAt = performance.now();
     if (codexEngineEnabled || routes.some(m => m.id !== "ollama")) {
       const workspaceRoot = await findExplicitProjectWorkspace(latestUserMessage?.content || "") || defaultProjectRoot;
       const workspace = { root: workspaceRoot };
@@ -1823,17 +1833,23 @@ async function handleChat(request, response) {
           const instruction = [systemPrompt, preference.mode === "thinking" ? effortProfiles[preference.effort].instruction : "", liveContext].filter(Boolean).join("\n\n");
           let first = 0;
           while (first + 1 < modelContext.length && contextEstimate(modelContext.slice(first)) > 28000) first++;
-          return runCompatibleChat(profile, modelContext.slice(first), instruction, availableTools, dispatch, signal);
+          const result = await runCompatibleChat(profile, modelContext.slice(first), instruction, availableTools, dispatch, signal);
+          answerRoute = { engine: "compatible", name: profile.name, model: profile.model };
+          return result;
         }
         const localContext = localOnly ? modelContext : await compressHistory(modelContext, signal);
         if (!codexEngineEnabled) return runAgentLoop(localContext, signal, preference, liveContext, {
           ...runOptions, onToolStart: event => { toolStarted = true; runOptions.onToolStart(event); }
         });
         const bridge = await createCodexToolBridge(availableTools, dispatch, signal);
+        let result;
         try {
-          return await runCodexPilot(localContext, { signal, executable: process.env.DOT_PET_CODEX_CLI, ollamaUrl, model: codexModelName, workspace: workspacePath, onReady: () => runOptions.onReady(false), liveContext, reasoningEffort, bridge: { ...bridge, script: resolve(root, "codex-mcp-bridge.mjs") } });
+          result = await runCodexPilot(localContext, { signal, executable: process.env.DOT_PET_CODEX_CLI, ollamaUrl, model: codexModelName, workspace: workspacePath, onReady: () => runOptions.onReady(false), liveContext, reasoningEffort, bridge: { ...bridge, script: resolve(root, "codex-mcp-bridge.mjs") } });
         } finally { bridge.close(); await queue; }
+        answerRoute = { engine: "codex", model: codexModelName };
+        return result;
       }, () => !toolStarted, next => {
+        switched = true;
         runOptions.onReady(false);
         response.write(`${JSON.stringify({ agentEvent: "正在切换至 " + next.name + "…" })}\n`);
       });
@@ -1844,10 +1860,15 @@ async function handleChat(request, response) {
       run = await runAgentLoop(modelContext, controller.signal, preference, liveContext, runOptions);
     }
     const { assistantReply, finalPart, webSearch: combinedSearch } = run;
+    if (!answerRoute && run.answerModel) answerRoute = { engine: "ollama", model: run.answerModel };
+    if (answerRoute) answerRoute = {
+      ...answerRoute, switched, elapsedMs: Math.round(performance.now() - inferenceStartedAt)
+    };
     const safePart = {
       ...finalPart,
       message: { role: "assistant", content: assistantReply },
       done: true,
+      ...(answerRoute ? { answerRoute } : {}),
       ...(combinedSearch ? { webSearch: combinedSearch } : {})
     };
     delete safePart.thinking;
@@ -1856,7 +1877,7 @@ async function handleChat(request, response) {
     let persistenceError;
     if (turn) {
       try {
-        await persistTurnMessage(turn, { id: turn.assistantMessageId, role: "assistant", text: assistantReply, time: Date.now(), ...(combinedSearch ? { webSearch: combinedSearch } : {}) }, controller.signal);
+        await persistTurnMessage(turn, { id: turn.assistantMessageId, role: "assistant", text: assistantReply, time: Date.now(), ...(answerRoute ? { answerRoute } : {}), ...(combinedSearch ? { webSearch: combinedSearch } : {}) }, controller.signal);
       } catch (error) {
         if (controller.signal.aborted) throw error;
         persistenceError = { error: "回复已生成，但未能保存到共享聊天记录。请检查电脑存储空间和权限。" };
