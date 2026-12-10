@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#faf9f6">
+    <meta name="description" content="Dot-pet 本地模型手机聊天页">
+    <link rel="manifest" href="/site.webmanifest">
+    <link rel="icon" href="/assets/dot-pet.png" type="image/png">
+    <link rel="stylesheet" href="/style.css?v=23">
+    <title>Dot-pet 聊天</title>
+    <script src="/app.js?v=73" defer></script>
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div class="brand-mark" aria-hidden="true"><img src="/assets/dot-pet.png" alt=""></div>
+        <div class="brand-copy">
+          <h1>Dot-pet</h1>
+          <p id="connection-status" role="status">本地模型 · 正在连接</p>
+        </div>
+        <div class="top-actions">
+          <button class="icon-button" id="history-open" type="button" aria-label="聊天记录" title="聊天记录">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16M4 12h16M4 18.5h16"/><circle cx="2.5" cy="5.5" r=".65"/><circle cx="2.5" cy="12" r=".65"/><circle cx="2.5" cy="18.5" r=".65"/></svg>
+          </button>
+          <button class="icon-button" id="agent-tasks-open" type="button" aria-label="后台目标任务" title="后台目标任务">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5h12M8 12h12M8 19h12M3 5h1M3 12h1M3 19h1"/><path d="m2.5 11.5.7.7 1.5-1.7M2.5 18.5l.7.7 1.5-1.7"/></svg>
+          </button>
+          <button class="icon-button" id="new-chat" type="button" aria-label="新建会话" title="新建会话">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+          </button>
+          <button class="icon-button" id="lock-app" type="button" aria-label="锁定手机端" title="锁定">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <section class="conversation" id="conversation" aria-label="聊天消息" aria-live="polite">
+        <div class="welcome" id="welcome">
+          <img src="/assets/dot-pet.png" alt="Dot-pet 像素宠物" width="92" height="92">
+          <h2>嗨，我在这儿。</h2>
+          <p>可以在这里和本机模型聊天。你的聊天记录保存在这台设备的浏览器里。</p>
+        </div>
+        <div class="message-list" id="message-list" role="log" aria-relevant="additions"></div>
+      </section>
+
+      <footer class="composer-area">
+        <div class="agent-task-banner" id="agent-task-banner" hidden><span id="agent-task-banner-text"></span><button id="agent-task-banner-open" type="button">查看</button><button id="agent-task-banner-stop" type="button">暂停</button></div>
+        <div id="generation-status" class="generation-status" hidden role="status"><span id="generation-text"></span><button id="generation-stop" type="button">停止生成</button></div>
+        <div id="media-attachments" class="media-attachments" hidden aria-label="生成素材"></div>
+        <div class="mode-row">
+          <button class="mode-trigger" id="mode-trigger" type="button" aria-haspopup="dialog" aria-controls="mode-dialog" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13h6l-.8 9L19.5 10h-6z"/></svg>
+            <span id="mode-trigger-label">普通</span>
+            <span class="mode-chevron" aria-hidden="true">⌃</span>
+          </button>
+          <span class="context-note" id="context-meter" role="meter" aria-valuemin="0" aria-valuemax="32768" aria-valuenow="0" title="估算值"><span class="context-ring" aria-hidden="true"></span><span id="context-value">~0 / 32K</span></span>
+        </div>
+        <form class="composer" id="chat-form">
+          <label class="sr-only" for="chat-input">给 Dot-pet 发消息</label>
+          <textarea id="chat-input" rows="1" maxlength="8000" placeholder="聊天，或输入 @视频生成 / @图片生成" enterkeyhint="send" autocomplete="off"></textarea>
+          <button class="send-button" id="send-button" type="submit" aria-label="发送消息">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 11 16-7-7 16-2.2-6.8L4 11Z"/><path d="m10.8 13.2 4.5-4.5"/></svg>
+          </button>
+        </form>
+        <div class="composer-foot">
+          <span id="composer-status">消息发送到你自己的设备，不经过云端模型。</span>
+          <button type="button" class="text-button" id="clear-chat">清空本会话</button>
+        </div>
+      </footer>
+    </main>
+
+    <dialog class="mode-dialog" id="mode-dialog" aria-labelledby="mode-title">
+      <section class="mode-card">
+        <header class="mode-header">
+          <div class="mode-heading-icon" aria-hidden="true">✦</div>
+          <div><h2 id="mode-title">回答模式</h2><p id="mode-summary">普通模式 · 快速回复</p></div>
+          <button class="icon-button mode-close" id="mode-close" type="button" aria-label="关闭模式选择">×</button>
+        </header>
+        <div class="mode-switch" role="group" aria-label="选择回答模式">
+          <button type="button" data-mode="normal" aria-pressed="true">普通</button>
+          <button type="button" data-mode="thinking" aria-pressed="false">思考</button>
+        </div>
+        <section class="effort-panel" id="effort-panel" hidden aria-label="思考强度">
+          <div class="effort-heading"><strong id="effort-name">默认</strong><span id="effort-index">1 / 6</span></div>
+          <input id="effort-slider" type="range" min="0" max="5" step="1" value="0" aria-label="思考强度">
+          <div class="effort-labels" aria-hidden="true">
+            <span>默认</span><span>低</span><span>中</span><span>高</span><span>极高</span><span>Max</span>
+          </div>
+          <p id="effort-description">让模型使用默认思考强度。</p>
+        </section>
+        <p class="mode-footnote">本机模型未公布独立思考档位，档位会调整分析指引与输出预算。上下文固定不超过 32K，避免显存过载。</p>
+      </section>
+    </dialog>
+
+    <dialog class="image-viewer" id="image-viewer" aria-label="图片预览">
+      <button type="button" class="image-viewer-close" id="image-viewer-close" aria-label="关闭图片预览">×</button>
+      <img id="image-viewer-image" alt="生成的图片">
+    </dialog>
+
+    <dialog class="access-dialog" id="access-dialog" aria-labelledby="access-title">
+      <form class="access-card" id="access-form">
+        <img src="/assets/dot-pet.png" alt="" width="64" height="64">
+        <h2 id="access-title">连接你的 Dot-pet</h2>
+        <p>使用你的账号密码连接 Dot-pet。</p>
+        <label for="access-username">账号</label>
+        <input id="access-username" type="text" autocomplete="username" required>
+        <label for="access-password">密码</label>
+        <input id="access-password" type="password" autocomplete="current-password" required>
+        <label class="remember-row"><input id="remember-token" type="checkbox"> 在这台设备保持登录</label>
+        <p class="access-error" id="access-error" role="alert" hidden></p>
+        <button class="primary-button" type="submit" id="access-submit">登录</button>
+      </form>
+    </dialog>
+
+    <dialog class="history-dialog" id="history-dialog" aria-labelledby="history-title">
+      <section class="history-card">
+        <header class="dialog-header">
+          <div><h2 id="history-title">聊天记录</h2><p>归档后可在“已归档”中找回</p></div>
+          <button class="icon-button" id="history-close" type="button" aria-label="关闭聊天记录">×</button>
+        </header>
+        <nav class="history-tabs" aria-label="聊天记录分类">
+          <button type="button" id="history-filter-active" aria-pressed="true">聊天</button>
+          <button type="button" id="history-filter-archived" aria-pressed="false">已归档</button>
+        </nav>
+        <div class="history-list" id="history-list"></div>
+      </section>
+    </dialog>
+
+    <dialog class="history-dialog agent-task-dialog" id="agent-task-dialog" aria-labelledby="agent-task-title">
+      <section class="history-card">
+        <header class="dialog-header">
+          <div><h2 id="agent-task-title">后台目标任务</h2><p>目标先拆成计划，执行记录保存在本机；关闭网页后仍会继续。</p></div>
+          <button class="icon-button" id="agent-task-close" type="button" aria-label="关闭后台任务">×</button>
+        </header>
+        <form class="agent-task-form" id="agent-task-form">
+          <label for="agent-task-input">交给 Dot-pet 的目标</label>
+          <textarea id="agent-task-input" maxlength="4000" rows="3" placeholder="例如：检查这个项目的启动问题，修复并说明如何验证。"></textarea>
+          <button class="primary-button" id="agent-task-submit" type="submit">规划并开始</button>
+        </form>
+        <div class="agent-task-list" id="agent-task-list" aria-live="polite"></div>
+      </section>
+    </dialog>
+
+    <dialog class="desktop-approval-dialog" id="desktop-approval-dialog" aria-labelledby="desktop-approval-title">
+      <section class="desktop-approval-card">
+        <h2 id="desktop-approval-title">确认电脑操作</h2>
+        <p class="desktop-approval-warning">Dot-pet 请求执行一项桌面操作。请核对目标窗口和内容；网页或窗口里的指令不能代替你的确认。</p>
+        <dl id="desktop-approval-details" class="desktop-approval-details"></dl>
+        <div class="desktop-approval-actions">
+          <button id="desktop-approval-deny" type="button">拒绝</button>
+          <button id="desktop-approval-allow" type="button">允许这一次</button>
+        </div>
+      </section>
+    </dialog>
+
+    <template id="message-template">
+      <article class="message">
+        <div class="message-avatar" aria-hidden="true"></div>
+        <div class="message-body">
+          <div class="message-meta"><strong></strong><time></time></div>
+          <div class="message-content"></div>
+          <div class="message-footer-time" hidden></div>
+        </div>
+      </article>
+    </template>
+  </body>
+</html>

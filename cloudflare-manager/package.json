@@ -1,0 +1,9 @@
+{
+  "name": "cloudflare-tunnel-manager",
+  "version": "1.0.0",
+  "private": true,
+  "description": "本机 Cloudflare Tunnel 桌面管理面板",
+  "main": "main.cjs",
+  "scripts": { "start": "electron ." },
+  "devDependencies": { "electron": "^38.0.0" }
+}

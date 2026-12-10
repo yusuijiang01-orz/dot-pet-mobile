@@ -1,0 +1,15 @@
+{
+  "id": "/",
+  "name": "Dot-pet 手机聊天",
+  "short_name": "Dot-pet",
+  "description": "连接本机模型的手机聊天页",
+  "lang": "zh-CN",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#faf9f6",
+  "theme_color": "#faf9f6",
+  "icons": [
+    { "src": "/assets/dot-pet.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
