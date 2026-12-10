@@ -146,9 +146,9 @@ async function refreshMediaCard(card) {
       else {
         media.controls = true;
         media.playsInline = true;
-        media.preload = "metadata";
+        media.preload = "none";
         if (mediaPosters.has(id)) media.poster = mediaPosters.get(id);
-        else if (poster) void poster.then(url => { if (url && media.isConnected) media.poster = url; });
+        else if (poster) void poster.then(url => { if (url) media.poster = url; });
       }
       const download = document.createElement("a");
       download.href = url;

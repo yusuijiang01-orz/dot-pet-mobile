@@ -1,7 +1,7 @@
 "use strict";
 
-const CACHE_NAME = "dot-pet-mobile-v76";
-const APP_FILES = ["/", "/style.css?v=24", "/app.js?v=74", "/model-settings.js?v=2", "/assets/dot-pet.png", "/site.webmanifest"];
+const CACHE_NAME = "dot-pet-mobile-v77";
+const APP_FILES = ["/", "/style.css?v=24", "/app.js?v=75", "/model-settings.js?v=2", "/assets/dot-pet.png", "/site.webmanifest"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_FILES)).then(() => self.skipWaiting()));
