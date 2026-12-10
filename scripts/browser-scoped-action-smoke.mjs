@@ -39,7 +39,7 @@ async function closeControlledChrome() {
       socket.addEventListener("error", () => { clearTimeout(timer); reject(new Error("Chrome DevTools close failed")); }, { once: true });
     });
     try { socket.close(); } catch {}
-    await delay(300);
+    await delay(1000);
     return true;
   } catch { return false; }
 }
@@ -82,5 +82,5 @@ try {
   if (oldProfile === undefined) delete process.env.DOT_PET_BROWSER_PROFILE; else process.env.DOT_PET_BROWSER_PROFILE = oldProfile;
   if (oldHeadless === undefined) delete process.env.DOT_PET_BROWSER_HEADLESS; else process.env.DOT_PET_BROWSER_HEADLESS = oldHeadless;
   const resolvedTemp = join(tempRoot);
-  if (resolvedTemp.startsWith(tmpdir()) && resolvedTemp.split(/[\\/]/).at(-1).startsWith("dotpet-scoped-browser-smoke-")) await rm(resolvedTemp, { recursive: true, force: true });
+  if (resolvedTemp.startsWith(tmpdir()) && resolvedTemp.split(/[\\/]/).at(-1).startsWith("dotpet-scoped-browser-smoke-")) await rm(resolvedTemp, { recursive: true, force: true, maxRetries: 12, retryDelay: 500 });
 }

@@ -258,7 +258,7 @@ try {
   await waitUntil(async () => await uiEvaluate("document.querySelector('#access-dialog')?.open === true"), "等待临时账号登录框");
   const loginScript = `(() => { const username=document.querySelector('#access-username'); const password=document.querySelector('#access-password'); username.value=${JSON.stringify(username)}; password.value=${JSON.stringify(password)}; document.querySelector('#access-form').requestSubmit(); return true; })()`;
   await uiEvaluate(loginScript);
-  await waitUntil(async () => await uiEvaluate("document.querySelector('#access-dialog')?.open === false && document.querySelector('#connection-status')?.textContent.includes('已连接本机')"), "等待临时账号登录完成", 20_000);
+  await waitUntil(async () => await uiEvaluate("document.querySelector('#access-dialog')?.open === false && document.querySelector('#connection-status')?.textContent.trim() === '已连接'"), "等待临时账号登录完成", 20_000);
   const sendScript = `(() => { const input=document.querySelector('#chat-input'); input.value=${JSON.stringify(prompt)}; input.dispatchEvent(new Event('input',{bubbles:true})); document.querySelector('#chat-form').requestSubmit(); return true; })()`;
   await uiEvaluate(sendScript);
 
