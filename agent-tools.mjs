@@ -9,7 +9,7 @@ import { canPerformInteractionWithoutApproval, normalizeInteractionAuthorization
 export const defaultProjectRoot = resolve(fileURLToPath(new URL(".", import.meta.url)));
 const projectRoot = defaultProjectRoot;
 const skillsRoot = resolve(projectRoot, ".dotpet", "skills");
-const desktopBridgePath = resolve(projectRoot, "desktop-bridge.ps1");
+const desktopBridgePath = resolve(process.env.DOT_PET_DESKTOP_BRIDGE_SCRIPT || resolve(projectRoot, "desktop-bridge.ps1"));
 const installedAppsBridgePath = resolve(projectRoot, "installed-apps-bridge.ps1");
 const allowedExtensions = new Set([".md", ".mdx", ".txt", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".html", ".css", ".scss", ".json", ".jsonc", ".xml", ".yaml", ".yml", ".toml", ".ini", ".properties", ".py", ".pyi", ".go", ".rs", ".java", ".kt", ".kts", ".cs", ".csproj", ".sln", ".c", ".h", ".cc", ".cpp", ".hpp", ".vue", ".svelte", ".sql", ".sh", ".ps1", ".bat", ".cmd"]);
 const ignoredDirectories = new Set([".git", "node_modules", ".dotpet", "dist", "coverage", "build", "out", "target", ".next", ".nuxt", ".venv", "venv", "__pycache__", ".ssh", ".aws", ".azure", ".gnupg", ".config", "secrets", "credentials"]);

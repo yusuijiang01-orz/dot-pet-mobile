@@ -250,8 +250,9 @@ async function loadSharedSessions() {
   } catch (error) { if (error.code === "ENOENT") return []; throw error; }
 }
 
-async function persistTurnMessage(turn, message) {
+async function persistTurnMessage(turn, message, signal) {
   historyWriteQueue = historyWriteQueue.catch(() => {}).then(async () => {
+    signal?.throwIfAborted();
     const current = await loadSharedSessions();
     const existing = current.find(session => session.id === turn.sessionId);
     const base = existing || {
@@ -274,6 +275,10 @@ async function persistTurnMessage(turn, message) {
     await mkdir(dirname(historyPath), { recursive: true });
     const temp = `${historyPath}.tmp`;
     await writeFile(temp, JSON.stringify({ sessions: next }), "utf8");
+    if (signal?.aborted) {
+      await unlink(temp).catch(() => {});
+      signal.throwIfAborted();
+    }
     await rename(temp, historyPath);
   });
   return historyWriteQueue;
@@ -1524,6 +1529,21 @@ async function compressHistory(messages, signal) {
   return compressed;
 }
 
+// Keep direct desktop capture limited to standalone requests in the current turn.
+function isDesktopScreenshotRequest(message) {
+  if (message?.role !== "user") return false;
+  const text = message.content.trim().replace(/[。.!！?？\s]+$/u, "")
+    .replace(/^(?:(?:能不能|可以|请|帮我|给我|麻烦)\s*)+/u, "");
+  const delivery = /(?:给我(?:看看|看一下|看)?|发给我(?:看看)?|发我|来看看|看看吧|看看|看一下|看一看|一下吧|一下|吧|看)$/u;
+  const command = text.replace(delivery, "").trimEnd();
+  const plainCapture = /^(?:截(?:一张|个|取)?(?:屏|图(?:片)?)|屏幕截图|桌面截图)$/u;
+  const target = "(?:(?:当前|现在的|本机|电脑)\\s*)?(?:桌面|屏幕)";
+  const withTarget = new RegExp(
+    `^(?:截(?:个|一张|取)?(?:屏|图(?:片)?)\\s*[,，]?\\s*(?:给我)?(?:看看|看一下|看一看|看)\\s*${target}|截(?:取|一下)?\\s*${target}(?:\\s*(?:的)?截图)?|截(?:个|一张|取)?\\s*${target}(?:的)?(?:截图|图(?:片)?)|${target}\\s*(?:截(?:个|一张)?图|截图))$`, "u"
+  );
+  return plainCapture.test(command) || withTarget.test(command);
+}
+
 async function handleChat(request, response) {
   if (!isAuthorized(request)) return sendJson(response, 401, { error: "登录状态已失效，请重新登录。" });
   if (backgroundTaskActive) return sendJson(response, 409, { error: "Dot-pet 正在执行后台目标；任务完成或暂停后可以继续聊天。" });
@@ -1566,17 +1586,20 @@ async function handleChat(request, response) {
     typeof candidate.assistantMessageId === "string" && candidate.assistantMessageId.length <= 100
     ? { sessionId: candidate.sessionId, title: typeof candidate.title === "string" ? candidate.title.slice(0, 100) : "新会话", createdAt: Number(candidate.createdAt) || candidate.userMessage.time, userMessage: candidate.userMessage, assistantMessageId: candidate.assistantMessageId }
     : null;
-  if (turn) {
-    try { await persistTurnMessage(turn, { ...turn.userMessage, time: turn.userMessage.time }); }
-    catch { return sendJson(response, 500, { error: "用户消息尚未写入共享聊天记录，请检查电脑磁盘空间和存储权限后重试。" }); }
-  }
-
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort("timeout"), 300_000);
-  response.on("close", () => { if (!response.writableEnded) controller.abort("client disconnected"); });
+  response.once("close", () => { if (!response.writableEnded) controller.abort("client disconnected"); });
+  // A browser may have disconnected while the request body was being read.
+  if (response.destroyed) controller.abort("client disconnected");
   if (generationPreparing) { clearTimeout(timeout); return sendJson(response, 409, { error: "正在准备生成任务，请稍后再发送消息。" }); }
   activeChats += 1;
   try {
+    if (response.destroyed) return;
+    if (turn) {
+      try { await persistTurnMessage(turn, { ...turn.userMessage, time: turn.userMessage.time }); }
+      catch { if (!response.destroyed) sendJson(response, 500, { error: "用户消息尚未写入共享聊天记录，请检查电脑磁盘空间和存储权限后重试。" }); return; }
+    }
+    controller.signal.throwIfAborted();
     let context = messages;
     if (turn) {
       const stored = (await loadSharedSessions()).find(session => session.id === turn.sessionId);
@@ -1589,8 +1612,7 @@ async function handleChat(request, response) {
       }
     }
     const lastUserMessage = [...context].reverse().find(item => item.role === "user");
-    const wantsScreenImage = /^(?:(?:请|帮我|给我|麻烦)\s*)*(?:截(?:个|一张|取)?(?:屏|图)|屏幕截图|桌面截图)(?:片)?(?:给我看看|给我看一下|发给我看看|发给我|给我看|给我|发我|看看|看一下|看一看|一下|来看看|看看吧|吧|一下吧|看)?[。.!！?？\s]*$/u.test(lastUserMessage?.content?.trim() || "");
-    if (wantsScreenImage) {
+    if (isDesktopScreenshotRequest(messages.at(-1))) {
       const capture = await executeAgentTool("capture_desktop_screen", {}, { signal: controller.signal, userText: "请查看桌面并截图" });
       if (!capture.ok) { await sendDirectReply(response, turn, `当前无法截取桌面：${capture.error}`, "direct"); return; }
       if (!authConfigPath) { await sendDirectReply(response, turn, "当前没有配置截图保存位置，无法发送截图。", "direct"); return; }
@@ -1712,7 +1734,7 @@ async function handleChat(request, response) {
       const workspace = { root: workspaceRoot };
       const observed = new Set();
       const searches = [];
-      const availableTools = runOptions.tools.filter(tool => tool.function.name !== "capture_desktop_screen");
+      const availableTools = runOptions.tools;
       let callCount = 0;
       let delegatedCount = 0;
       let queue = Promise.resolve();
@@ -1758,16 +1780,22 @@ async function handleChat(request, response) {
     };
     delete safePart.thinking;
     delete safePart.message.tool_calls;
-    response.write(`${JSON.stringify(safePart)}\n`);
+    controller.signal.throwIfAborted();
+    let persistenceError;
     if (turn) {
       try {
-        await persistTurnMessage(turn, { id: turn.assistantMessageId, role: "assistant", text: assistantReply, time: Date.now(), ...(combinedSearch ? { webSearch: combinedSearch } : {}) });
-      } catch {
-        response.write(`${JSON.stringify({ error: "回复已生成，但未能保存到共享聊天记录。请检查电脑存储空间和权限。" })}\n`);
+        await persistTurnMessage(turn, { id: turn.assistantMessageId, role: "assistant", text: assistantReply, time: Date.now(), ...(combinedSearch ? { webSearch: combinedSearch } : {}) }, controller.signal);
+      } catch (error) {
+        if (controller.signal.aborted) throw error;
+        persistenceError = { error: "回复已生成，但未能保存到共享聊天记录。请检查电脑存储空间和权限。" };
       }
     }
+    // Once the browser sees done, another client can immediately read the turn.
+    if (response.destroyed) return;
+    response.write(`${JSON.stringify(persistenceError || safePart)}\n`);
     response.end();
   } catch (error) {
+    if (response.destroyed) return;
     if (response.headersSent) {
       const message = error.name === "TimeoutError" || error.cause?.name === "TimeoutError" ? "模型响应超时。" : error.message || "本机 Agent 执行失败。";
       response.end(`${JSON.stringify({ error: message })}\n`);

@@ -37,4 +37,14 @@ Tunnel 管理器位于 `cloudflare-manager/`；在该目录运行 `npm ci` 后�
 - `cloudflare-manager/`：Electron 隧道管理面板。
 - `scripts/`：隔离测试和开发诊断脚本。
 
+## 候选引擎回归
+
+在 Node.js 环境运行：
+
+```bash
+node scripts/codex-pilot-chat-fixture-smoke.mjs
+```
+
+测试启动仅监听回环地址的临时服务，用模拟引擎验证普通网页聊天接口、共享历史与取消；不需要模型，也不会触碰正式服务或验证远端显存。Windows 桌面截图链路可用 `node scripts/desktop-screenshot-chat-smoke.mjs` 验证；它启动隐藏的 PowerShell 测试夹具并使用合成图片，不会截取或操作真实桌面。真实模型验收使用单独的 `scripts/codex-pilot-http-smoke.mjs`。
+
 仓库未指定开源许可证；请在确定授权方式后再添加。
