@@ -33,6 +33,12 @@ node server.mjs
 
 Tunnel 管理器位于 `cloudflare-manager/`；在该目录运行 `npm ci` 后使用其启动脚本。生成素材功能需要单独配置 FreeVideo，本仓库不包含生成模型或 FreeVideo 本体。
 
+## 视频封面
+
+Dot-pet 会给已生成的 FreeVideo 视频取一帧作为聊天卡片的封面，旧会话里的视频也适用。运行 Dot-pet 的电脑需要能从 PATH 找到 `ffmpeg`，也可以把 `DOT_PET_FFMPEG` 设为现有 `ffmpeg.exe` 的完整路径。没有 FFmpeg 或取帧失败时，不影响原视频播放和下载。封面由本机生成，仅已登录并能访问该任务的客户端可以读取。
+
+用 `node scripts/freevideo-poster-smoke.mjs` 验证封面接口；测试使用合成视频和临时服务，不需要真实 FreeVideo 服务。
+
 ## 代码结构
 
 - `server.mjs`：HTTP 服务、登录、会话、模型调用和 FreeVideo 接口。

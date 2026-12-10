@@ -14,6 +14,8 @@ import { filterCodexConversation, runCodexPilot } from "./codex-pilot-adapter.mj
 import { createCodexToolBridge } from "./codex-tool-bridge.mjs";
 import { createModelStore, candidates, runWithModels, runCompatibleChat } from "./chat-models.mjs";
 
+import { createVideoPosterLoader } from "./video-poster.mjs";
+
 const root = resolve(fileURLToPath(new URL(".", import.meta.url)));
 const port = Number(process.env.DOT_PET_PORT || 8088);
 const host = process.env.DOT_PET_HOST || "127.0.0.1";
@@ -591,7 +593,7 @@ async function getOwnedMediaJob(id) {
   return result?.job || result;
 }
 
-async function streamMediaFile(request, response, job) {
+function mediaFilePath(job) {
   const result = job.result || {};
   let path;
   if (job.kind === "generate") {
@@ -602,14 +604,26 @@ async function streamMediaFile(request, response, job) {
     if (typeof file !== "string" || file.startsWith("/") || file.includes("\\") || file.split("/").some(part => !part || part === "." || part === "..")) throw new Error("图片文件尚不可用。");
     path = `/freevideo/agent/v1/media/input/${file.split("/").map(encodeURIComponent).join("/")}/file`;
   }
+  return path;
+}
+
+async function fetchMediaFile(path, extraHeaders = {}, signal = AbortSignal.timeout(60000)) {
   const endpoint = JSON.parse(await readFile(resolve(freeVideoAgentDirectory, "endpoint.json"), "utf8"));
   const url = new URL(endpoint.url);
   if (url.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) || url.username || url.password) throw new Error("FreeVideo 本地接口配置无效。");
   const token = (await readFile(resolve(freeVideoAgentDirectory, "token"), "utf8")).trim();
-  const headers = { Authorization: `Bearer ${token}`, "X-FreeVideo-Client": "Dot-pet" };
-  if (request.headers.range) headers.Range = request.headers.range;
-  const upstream = await fetch(new URL(path, url), { headers, redirect: "error", signal: AbortSignal.timeout(60000) });
-  if (!upstream.ok || !upstream.body) throw new Error("无法读取生成的文件。");
+  const headers = { Authorization: `Bearer ${token}`, "X-FreeVideo-Client": "Dot-pet", ...extraHeaders };
+  const upstream = await fetch(new URL(path, url), { headers, redirect: "error", signal });
+  if (!upstream.ok || !upstream.body) {
+    await upstream.body?.cancel().catch(() => {});
+    throw new Error("无法读取生成的文件。");
+  }
+  return upstream;
+}
+const loadVideoPoster = createVideoPosterLoader(fetchMediaFile);
+
+async function streamMediaFile(request, response, job) {
+  const upstream = await fetchMediaFile(mediaFilePath(job), request.headers.range ? { Range: request.headers.range } : {});
   const responseHeaders = { "Content-Type": upstream.headers.get("content-type") || "application/octet-stream", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
   for (const header of ["content-length", "content-range", "accept-ranges"]) if (upstream.headers.has(header)) responseHeaders[header] = upstream.headers.get(header);
   response.writeHead(upstream.status, responseHeaders);
@@ -2054,13 +2068,21 @@ async function handleDesktopApprovals(request, response, pathname) {
 const server = createServer(async (request, response) => {
   const requestUrl = new URL(request.url || "/", `http://${request.headers.host || "localhost"}`);
   if (requestUrl.pathname === "/api/freevideo/create" && request.method === "POST") return handleMediaCreate(request, response);
-  const mediaRoute = requestUrl.pathname.match(/^\/api\/freevideo\/jobs\/(j[0-9a-f]{12})(\/file)?$/);
+  const mediaRoute = requestUrl.pathname.match(/^\/api\/freevideo\/jobs\/(j[0-9a-f]{12})(\/file|\/poster)?$/);
   if (mediaRoute && request.method === "GET") {
     if (!isAuthorized(request)) return sendJson(response, 401, { error: "需要先登录。" });
     try {
       const job = await getOwnedMediaJob(mediaRoute[1]);
       if (!job) return sendJson(response, 404, { error: "找不到任务。" });
-      if (mediaRoute[2]) {
+      if (mediaRoute[2] === "/poster") {
+        if (job.kind !== "generate" || job.status !== "succeeded") return sendJson(response, 404, { error: "视频封面不可用。" });
+        const poster = await loadVideoPoster(mediaFilePath(job));
+        if (!poster) return sendJson(response, 404, { error: "视频封面不可用，仍可播放原视频。" });
+        response.writeHead(200, { "Content-Type": "image/jpeg", "Content-Length": poster.length,
+          "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" });
+        return response.end(poster);
+      }
+      if (mediaRoute[2] === "/file") {
         if (job.status !== "succeeded") return sendJson(response, 409, { error: "文件尚未生成。" });
         return await streamMediaFile(request, response, job);
       }

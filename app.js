@@ -80,6 +80,23 @@ const mediaUrls = new Map();
 const mediaTypes = new Map();
 const mediaLoads = new Map();
 const mediaRequests = new Set();
+const mediaPosters = new Map();
+const mediaPosterLoads = new Map();
+async function loadMediaPoster(id) {
+  if (mediaPosters.has(id)) return mediaPosters.get(id);
+  if (!mediaPosterLoads.has(id)) {
+    mediaPosterLoads.set(id, (async () => {
+      const response = await apiFetch(`/api/freevideo/jobs/${id}/poster`, { signal: AbortSignal.timeout(30000) });
+      if (!response.ok) return "";
+      const image = await response.blob();
+      if (image.type !== "image/jpeg" || !image.size) return "";
+      const url = URL.createObjectURL(image);
+      mediaPosters.set(id, url);
+      return url;
+    })().catch(() => "").finally(() => mediaPosterLoads.delete(id)));
+  }
+  return mediaPosterLoads.get(id);
+}
 const imageViewer = document.querySelector("#image-viewer");
 const imageViewerImage = document.querySelector("#image-viewer-image");
 document.querySelector("#image-viewer-close").addEventListener("click", () => imageViewer.close());
@@ -99,6 +116,8 @@ async function refreshMediaCard(card) {
     const type = job.kind === "image" ? "图片" : "视频";
     if (job.status === "succeeded") {
       status.textContent = `${type}已生成`;
+      if (card.querySelector(".media-result")) return;
+      const poster = job.kind === "generate" ? loadMediaPoster(id) : null;
       let url = mediaUrls.get(id);
       if (!url) {
         if (!mediaLoads.has(id)) mediaLoads.set(id, (async () => {
@@ -124,7 +143,13 @@ async function refreshMediaCard(card) {
         media.addEventListener("click", openImage);
         media.addEventListener("keydown", event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openImage(); } });
       }
-      else { media.controls = true; media.playsInline = true; media.preload = "metadata"; }
+      else {
+        media.controls = true;
+        media.playsInline = true;
+        media.preload = "metadata";
+        if (mediaPosters.has(id)) media.poster = mediaPosters.get(id);
+        else if (poster) void poster.then(url => { if (url && media.isConnected) media.poster = url; });
+      }
       const download = document.createElement("a");
       download.href = url;
       const extension = job.kind === "image" ? ({ "image/png": "png", "image/webp": "webp", "image/jpeg": "jpg" }[mediaTypes.get(id)] || "jpg") : "mp4";
