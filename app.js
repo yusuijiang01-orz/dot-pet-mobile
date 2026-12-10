@@ -1127,8 +1127,8 @@ async function connect(token) {
     localStorage.removeItem(TOKEN_KEY);
   }
   accessDialog.close();
-  setConnectionStatus(result.modelAvailable ? "已连接" : "服务已连接 · 模型暂不可用");
-  composerStatus.textContent = result.modelAvailable ? "消息由你的本机 Ollama 处理；聊天记录会同步到已登录设备。" : "请确认 Ollama 已启动，并已安装聊天模型。";
+  setConnectionStatus(result.customConfigured || result.modelAvailable ? "已连接" : "服务已连接 · 模型暂不可用");
+  composerStatus.textContent = result.customConfigured ? "聊天使用头像中设置的模型。" : result.modelAvailable ? "消息由你的本机 Ollama 处理；聊天记录会同步到已登录设备。" : "请确认 Ollama 已启动，并已安装聊天模型。";
   chatInput.focus();
 }
 
@@ -1210,7 +1210,7 @@ async function refreshOnResume() {
       if (!status.ok) throw new Error("连接暂时中断。");
       const state = await status.json();
       separateOllama = state.separateOllama === true;
-      setConnectionStatus(state.modelAvailable ? "已连接" : "服务已连接 · 模型暂不可用");
+      setConnectionStatus(state.customConfigured || state.modelAvailable ? "已连接" : "服务已连接 · 模型暂不可用");
       syncQueue = syncQueue.catch(() => {}).then(syncSessions);
       await Promise.allSettled([syncQueue, activity, ...cards]);
     } catch {
@@ -1577,7 +1577,7 @@ async function sendMessage(text) {
       composerStatus.textContent = "任务已提交，可关闭网页，稍后回来查看。";
     } else {
       await streamReply(context, contentNode, pendingArticle, requestPreference, turn, turnId);
-      composerStatus.textContent = "消息由你的本机模型处理；聊天记录已同步到已登录设备。";
+      composerStatus.textContent = "聊天记录已同步到已登录设备。";
     }
   } catch (error) {
     const stoppedByUser = turnController.signal.reason === "user";
@@ -1737,4 +1737,4 @@ window.setInterval(() => {
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { refreshOnResume(); void refreshAgentTasks(); void refreshDesktopApprovals(); } });
 window.addEventListener("pageshow", () => { refreshOnResume(); void refreshAgentTasks(); void refreshDesktopApprovals(); });
 window.addEventListener("online", refreshOnResume);
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js?v=42", { updateViaCache: "none" }).catch(() => {});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js?v=43", { updateViaCache: "none" }).catch(() => {});

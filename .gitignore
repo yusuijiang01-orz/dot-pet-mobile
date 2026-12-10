@@ -11,6 +11,7 @@ login-sessions.json
 agent-tasks.json
 app-preferences.json
 model-restore.json
+chat-models.json
 *.gguf
 *.safetensors
 *.ckpt

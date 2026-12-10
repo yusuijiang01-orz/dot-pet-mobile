@@ -2,7 +2,13 @@
 
 Dot-pet 是一个面向手机和电脑浏览器的本地 AI 助手。Node.js 服务连接 Ollama，提供聊天记录同步、联网查询、受控工具调用，以及与 FreeVideo 的图片和视频生成接口。项目包含基于 Electron 的 Cloudflare Tunnel 管理面板。
 
-项目仍在开发中。当前 Codex 引擎接入处于隔离原型阶段；桌面操作、截图、子智能体及 FreeVideo 的完整协同尚未全部验收。请先阅读 [当前进度](PROGRESS.md)。
+项目仍在开发中。Codex 可通过本地配置接管网页聊天，已验证真实模型的工具调用和截图识别。各项验收状态见 [当前进度](PROGRESS.md)。
+
+## 聊天模型
+
+点击左上角 Dot-pet 头像打开「模型与 API」。默认使用已经配置好的 Ollama。添加自定义模型时，填写显示名称、OpenAI 兼容接口基础地址（如 `https://api.example.com/v1`）和 API Key。可以获取服务端的模型列表，也可以手动添加模型 ID。同一服务商的多个模型可以分别添加。
+
+勾选要启用的模型，用上下箭头调整优先级。选择 Auto 时，首选失败或等待超时会尝试下一项。指定模型时只使用该项。保存后，对同一账号的下一条聊天生效。Ollama 路由由 Codex CLI 编排，实际推理仍由配置的 Ollama 模型完成。当前自定义 Chat Completions API 使用 Dot-pet 的兼容工具循环，尚未经过 Codex CLI。FreeVideo 和截图识别继续使用各自配置的后端。
 
 ## 运行环境
 
@@ -46,5 +52,9 @@ node scripts/codex-pilot-chat-fixture-smoke.mjs
 ```
 
 测试启动仅监听回环地址的临时服务，用模拟引擎验证普通网页聊天接口、共享历史与取消；不需要模型，也不会触碰正式服务或验证远端显存。Windows 桌面截图链路可用 `node scripts/desktop-screenshot-chat-smoke.mjs` 验证；它启动隐藏的 PowerShell 测试夹具并使用合成图片，不会截取或操作真实桌面。真实模型验收使用单独的 `scripts/codex-pilot-http-smoke.mjs`。
+
+使用真实模型验收时，先配置 `DOTPET_TEST_CODEX_CLI`、`DOTPET_TEST_OLLAMA_URL` 和 `DOTPET_TEST_VISION_MODEL`，再在 Windows 上运行 `node scripts/codex-pilot-http-smoke.mjs`。测试从临时聊天入口验证读项目文件、打开并读取本地测试网页和共享历史，还会让真实视觉模型识别合成截图中的随机编号。
+
+正式服务可设置 `DOT_PET_CODEX_ENGINE=1`、`DOT_PET_CODEX_CLI` 和 `DOT_PET_CODEX_MODEL` 来启用 Codex 聊天。配置 `DOT_PET_VISION_MODEL` 后，可以在聊天中发送「请截取当前整个桌面并识别画面中的文字」，Dot-pet 会把截图送到已配置的 Ollama 视觉模型，并把识别结果交给 Codex。直接索要「截个图给我看看」会在聊天中展示截图。
 
 仓库未指定开源许可证；请在确定授权方式后再添加。

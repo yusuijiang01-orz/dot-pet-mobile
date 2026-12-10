@@ -7,14 +7,15 @@
     <meta name="description" content="Dot-pet 本地模型手机聊天页">
     <link rel="manifest" href="/site.webmanifest">
     <link rel="icon" href="/assets/dot-pet.png" type="image/png">
-    <link rel="stylesheet" href="/style.css?v=23">
+    <link rel="stylesheet" href="/style.css?v=24">
     <title>Dot-pet 聊天</title>
-    <script src="/app.js?v=73" defer></script>
+    <script src="/app.js?v=74" defer></script>
+    <script src="/model-settings.js?v=2" defer></script>
   </head>
   <body>
     <main class="app-shell">
       <header class="topbar">
-        <div class="brand-mark" aria-hidden="true"><img src="/assets/dot-pet.png" alt=""></div>
+        <button class="brand-mark" id="model-settings-open" type="button" aria-label="模型与 API 设置" title="模型与 API 设置" aria-haspopup="dialog"><img src="/assets/dot-pet.png" alt=""></button>
         <div class="brand-copy">
           <h1>Dot-pet</h1>
           <p id="connection-status" role="status">本地模型 · 正在连接</p>
@@ -93,6 +94,39 @@
       </section>
     </dialog>
 
+    <dialog class="model-settings" id="model-settings" aria-labelledby="model-settings-title">
+      <header class="dialog-header"><h2 id="model-settings-title">模型与 API</h2><button type="button" class="icon-button" aria-label="关闭设置" id="model-settings-close">×</button></header>
+      <form id="model-settings-form">
+        <fieldset id="model-settings-fields" disabled>
+          <label>聊天模型<select id="model-selection"></select></label>
+          <p class="model-hint">Auto 按从上到下的顺序尝试已勾选的模型。使用自定义 API 时，会向该服务发送当前对话上下文及本轮工具结果。</p>
+          <div id="model-list"></div>
+          <button type="button" id="model-add">＋ 添加 API 模型</button>
+        </fieldset>
+        <p id="model-settings-status" role="status"></p>
+        <button type="submit" class="primary-button" id="model-save" disabled>保存设置</button>
+      </form>
+    </dialog>
+    <template id="model-row-template">
+      <section class="model-row">
+        <div class="model-row-head">
+          <label><input type="checkbox" class="model-enabled"><span class="model-name"></span></label>
+          <button type="button" data-action="up" aria-label="提高优先级">↑</button>
+          <button type="button" data-action="down" aria-label="降低优先级">↓</button>
+        </div>
+        <small class="model-id"></small>
+        <details><summary>API 配置</summary>
+          <label>显示名称<input data-field="name" maxlength="80" required></label>
+          <label>接口基础地址<input data-field="baseUrl" type="url" placeholder="https://api.example.com/v1" required></label>
+          <button type="button" data-action="discover">获取模型列表</button>
+          <label>可用模型<select data-discovered-model><option value="">先获取模型列表</option></select></label>
+          <label>模型 ID<input data-field="model" placeholder="服务商提供的模型名称" maxlength="200" required></label>
+          <label>API Key<input data-field="key" type="password" autocomplete="new-password"></label>
+          <label class="clear-key"><input data-field="clearKey" type="checkbox">清除已保存的密钥</label>
+          <button type="button" data-action="remove">移除模型</button>
+        </details>
+      </section>
+    </template>
     <dialog class="image-viewer" id="image-viewer" aria-label="图片预览">
       <button type="button" class="image-viewer-close" id="image-viewer-close" aria-label="关闭图片预览">×</button>
       <img id="image-viewer-image" alt="生成的图片">

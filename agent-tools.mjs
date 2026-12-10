@@ -13,7 +13,7 @@ const desktopBridgePath = resolve(process.env.DOT_PET_DESKTOP_BRIDGE_SCRIPT || r
 const installedAppsBridgePath = resolve(projectRoot, "installed-apps-bridge.ps1");
 const allowedExtensions = new Set([".md", ".mdx", ".txt", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".html", ".css", ".scss", ".json", ".jsonc", ".xml", ".yaml", ".yml", ".toml", ".ini", ".properties", ".py", ".pyi", ".go", ".rs", ".java", ".kt", ".kts", ".cs", ".csproj", ".sln", ".c", ".h", ".cc", ".cpp", ".hpp", ".vue", ".svelte", ".sql", ".sh", ".ps1", ".bat", ".cmd"]);
 const ignoredDirectories = new Set([".git", "node_modules", ".dotpet", "dist", "coverage", "build", "out", "target", ".next", ".nuxt", ".venv", "venv", "__pycache__", ".ssh", ".aws", ".azure", ".gnupg", ".config", "secrets", "credentials"]);
-const blockedNames = new Set(["cloudflared.yml", "run-mobile-server.ps1", ".access-token", ".env", ".env.local", ".env.production", "secrets.json", "secrets.yaml", "secrets.yml", "credentials.json", "credentials.yaml", "credentials.yml", "auth.json", "sessions.json", "login-sessions.json", "model-restore.json", "id_rsa", "id_ed25519"]);
+const blockedNames = new Set(["cloudflared.yml", "run-mobile-server.ps1", ".access-token", ".env", ".env.local", ".env.production", "secrets.json", "secrets.yaml", "secrets.yml", "credentials.json", "credentials.yaml", "credentials.yml", "auth.json", "sessions.json", "login-sessions.json", "model-restore.json", "chat-models.json", "id_rsa", "id_ed25519"]);
 
 export async function validateProjectWorkspaceRoot(requestedPath) {
   if (process.platform !== "win32") throw new Error("本机项目目录切换目前仅支持 Windows。");
