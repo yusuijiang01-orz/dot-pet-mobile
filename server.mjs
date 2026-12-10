@@ -667,6 +667,19 @@ function isCurrentDateQuestion(text) {
     /^(?:(?:请问|告诉我|麻烦告诉我|请告诉我))?(?:几号|多少号|几月几号|几月几日|什么日期|日期|星期几|周几)$/u.test(value);
 }
 
+function isCurrentTimeQuestion(message) {
+  if (message?.role !== "user") return false;
+  const text = message.content.trim().replace(/[。.!！?？~～]+$/u, "").trim();
+  return /^(?:(?:请问|请告诉我|告诉我|麻烦告诉我)[，,\s]*)?(?:(?:现在|当前)\s*)?(?:北京(?:标准)?时间\s*)?(?:现在\s*)?(?:是\s*)?几点(?:钟|几分)?(?:了)?$/u.test(text)
+    || /^what(?:'s| is) the (?:current )?time(?: (?:now|in beijing))?$/i.test(text);
+}
+
+function getCurrentTimeText() {
+  return new Intl.DateTimeFormat("zh-CN", {
+    timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  }).format(new Date());
+}
+
 function getCurrentDateText() {
   return new Intl.DateTimeFormat("zh-CN", {
     timeZone: "Asia/Shanghai", year: "numeric", month: "long", day: "numeric", weekday: "long"
@@ -680,7 +693,20 @@ function formatCurrentLocation(location) {
   return `按你当前网络 IP 粗略估算，你大约在${places.join("，")}。这是城市级估算，不是 GPS；VPN、运营商出口或网络路由可能让位置有偏差。`;
 }
 
-async function sendDirectReply(response, turn, answer, responseModel = "location", webSearch = null) {
+async function sendDirectReply(response, turn, answer, responseModel = "location", webSearch = null, signal) {
+  signal?.throwIfAborted();
+  if (response.destroyed) return;
+  const time = Date.now();
+  if (turn) {
+    try {
+      await persistTurnMessage(turn, { id: turn.assistantMessageId, role: "assistant", text: answer, time, ...(webSearch ? { webSearch } : {}) }, signal);
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      if (!response.destroyed) sendJson(response, 500, { error: "已取得结果，但无法保存到共享聊天记录。请检查电脑存储空间和权限。" });
+      return;
+    }
+  }
+  if (response.destroyed) return;
   response.writeHead(200, {
     "Content-Type": "application/x-ndjson; charset=utf-8",
     "Cache-Control": "no-store, no-transform",
@@ -688,12 +714,7 @@ async function sendDirectReply(response, turn, answer, responseModel = "location
     "X-Accel-Buffering": "no",
     "X-Dot-Pet-Model": responseModel
   });
-  response.write(`${JSON.stringify({ model: "dot-pet-location", created_at: new Date().toISOString(), message: { role: "assistant", content: answer }, done: true, done_reason: "stop", ...(webSearch ? { webSearch } : {}) })}\n`);
-  if (turn) {
-    try { await persistTurnMessage(turn, { id: turn.assistantMessageId, role: "assistant", text: answer, time: Date.now(), ...(webSearch ? { webSearch } : {}) }); }
-    catch { response.write(`${JSON.stringify({ error: "定位结果已显示，但未能保存到共享聊天记录。" })}\n`); }
-  }
-  response.end();
+  response.end(`${JSON.stringify({ model: "dot-pet-" + responseModel, created_at: new Date(time).toISOString(), message: { role: "assistant", content: answer }, done: true, done_reason: "stop", ...(webSearch ? { webSearch } : {}) })}\n`);
 }
 
 async function getAutomaticLocation(request, signal) {
@@ -1635,6 +1656,11 @@ async function handleChat(request, response) {
       catch { if (!response.destroyed) sendJson(response, 500, { error: "用户消息尚未写入共享聊天记录，请检查电脑磁盘空间和存储权限后重试。" }); return; }
     }
     controller.signal.throwIfAborted();
+    const directReply = (answer, kind, webSearch) => sendDirectReply(response, turn, answer, kind, webSearch, controller.signal);
+    if (isCurrentTimeQuestion(messages.at(-1))) {
+      await directReply(`现在是北京时间 ${getCurrentTimeText()}。`, "time");
+      return;
+    }
     let context = messages;
     if (turn) {
       const stored = (await loadSharedSessions()).find(session => session.id === turn.sessionId);
@@ -1650,32 +1676,32 @@ async function handleChat(request, response) {
     const lastUserMessage = [...context].reverse().find(item => item.role === "user");
     if (isDesktopScreenshotRequest(messages.at(-1))) {
       const capture = await executeAgentTool("capture_desktop_screen", {}, { signal: controller.signal, userText: "请查看桌面并截图" });
-      if (!capture.ok) { await sendDirectReply(response, turn, `当前无法截取桌面：${capture.error}`, "direct"); return; }
-      if (!authConfigPath) { await sendDirectReply(response, turn, "当前没有配置截图保存位置，无法发送截图。", "direct"); return; }
+      if (!capture.ok) { await directReply(`当前无法截取桌面：${capture.error}`, "direct"); return; }
+      if (!authConfigPath) { await directReply("当前没有配置截图保存位置，无法发送截图。", "direct"); return; }
       const screenshotId = `s${randomBytes(12).toString("hex")}`;
       const screenshotDir = resolve(authConfigPath, "..", "screenshots");
       await mkdir(screenshotDir, { recursive: true });
       await writeFile(resolve(screenshotDir, `${screenshotId}.jpg`), Buffer.from(capture.image, "base64"), { flag: "wx" });
-      await sendDirectReply(response, turn, `[[screenshot:${screenshotId}]]`, "direct");
+      await directReply(`[[screenshot:${screenshotId}]]`, "direct");
       return;
     }
     const doubaoRequest = doubaoOpenChoice(context);
     if (doubaoRequest) {
       const choice = doubaoRequest.choice || await readDoubaoPreference();
-      if (!choice) { await sendDirectReply(response, turn, doubaoChoicePrompt, "direct"); return; }
+      if (!choice) { await directReply(doubaoChoicePrompt, "direct"); return; }
       if (doubaoRequest.remember) await saveDoubaoPreference(choice);
       const result = choice === "web"
         ? await executeAgentTool("open_url", { url: "https://www.doubao.com/chat/" }, { signal: controller.signal, userText: "打开豆包网页" })
         : await executeAgentTool("open_installed_app", { app: "豆包" }, { signal: controller.signal, userText: "打开豆包应用" });
       const label = choice === "web" ? "豆包网页版" : "本机豆包应用";
       const answer = result.ok ? `已向系统发送打开${label}的请求，并记住这个选择。` : `已记住你的选择：${label}。打开失败：${result.error}`;
-      await sendDirectReply(response, turn, answer, "direct");
+      await directReply(answer, "direct");
       return;
     }
     const appRequest = simpleAppRequest(context);
     if (appRequest) {
       const listed = await executeAgentTool("list_installed_apps", {}, { signal: controller.signal, userText: `打开${appRequest.query}` });
-      if (!listed.ok) { await sendDirectReply(response, turn, `读取已安装应用失败：${listed.error}`, "direct"); return; }
+      if (!listed.ok) { await directReply(`读取已安装应用失败：${listed.error}`, "direct"); return; }
       const query = normalizeAppName(appRequest.query);
       const versionMatch = /^(.*?)(20\d{2})$/u.exec(query);
       const candidates = listed.data.apps.map(item => item.name).filter(name => {
@@ -1683,29 +1709,29 @@ async function handleChat(request, response) {
         return normalized.includes(query) || Boolean(versionMatch && versionMatch[1].length >= 2 && normalized.includes(versionMatch[1]) && normalized.includes(versionMatch[2]));
       });
       const unique = [...new Set(candidates)];
-      if (!unique.length) { await sendDirectReply(response, turn, `在 Windows 已注册的应用中没有找到“${appRequest.query}”。请提供软件名称或版本。`, "direct"); return; }
+      if (!unique.length) { await directReply(`在 Windows 已注册的应用中没有找到“${appRequest.query}”。请提供软件名称或版本。`, "direct"); return; }
       const preferences = await readAppPreferences();
       const saved = preferences.apps?.[appPreferenceKey(appRequest.query)];
       const exact = unique.filter(name => normalizeAppName(name) === query);
       let selected = appRequest.selected || (exact.length === 1 ? exact[0] : "") || (unique.includes(saved) ? saved : "") || (unique.length === 1 ? unique[0] : "");
-      if (selected && !unique.includes(selected)) { await sendDirectReply(response, turn, "应用列表已变化，请重新说出想打开的软件。", "direct"); return; }
+      if (selected && !unique.includes(selected)) { await directReply("应用列表已变化，请重新说出想打开的软件。", "direct"); return; }
       if (!selected) {
         const choices = unique.slice(0, 9);
         const prompt = `请选择要打开的应用：\n${choices.map((name, index) => `${index + 1}. ${name}\n`).join("")}回复序号，我会记住选择。`;
-        await sendDirectReply(response, turn, prompt, "direct"); return;
+        await directReply(prompt, "direct"); return;
       }
       const result = await executeAgentTool("open_installed_app", { app: selected }, { signal: controller.signal, userText: `打开${selected}` });
       if (result.ok) await saveAppPreference(appPreferenceKey(appRequest.query), selected);
       const answer = result.ok ? `已向系统发送打开“${selected}”的请求，并记住这个选择。` : `打开“${selected}”失败：${result.error}`;
-      await sendDirectReply(response, turn, answer, "direct"); return;
+      await directReply(answer, "direct"); return;
     }
     if (isCurrentLocationQuestion(lastUserMessage?.content)) {
       const location = await getAutomaticLocation(request, controller.signal);
-      await sendDirectReply(response, turn, formatCurrentLocation(location));
+      await directReply(formatCurrentLocation(location));
       return;
     }
     if (isCurrentDateQuestion(lastUserMessage?.content)) {
-      await sendDirectReply(response, turn, `今天是${getCurrentDateText()}。`, "date");
+      await directReply(`今天是${getCurrentDateText()}。`, "date");
       return;
     }
     const routes = candidates(await chatModels.read());
@@ -1723,12 +1749,12 @@ async function handleChat(request, response) {
       const today = field("今天");
       const approximate = weatherContext.includes("定位方式：网络 IP") ? "地点来自网络 IP 粗略定位，可能有偏差；" : "";
       const answer = `${approximate}${place}的天气：\n\n- 当前：${current}。\n- 今天预报：${today}。\n\n数据来自 Open-Meteo 的天气模型，出门前可再查看当地预警。`;
-      await sendDirectReply(response, turn, answer, "weather", buildWeatherSource(weatherContext));
+      await directReply(answer, "weather", buildWeatherSource(weatherContext));
       return;
     }
     if (weatherContext.startsWith("【实时天气查询失败】")) {
       const place = /^地点：([^\n]+)/m.exec(weatherContext)?.[1];
-      await sendDirectReply(response, turn, place ? `暂时无法确认“${place}”的天气。请告诉我更完整的城市或区县名称，或稍后再试。` : "天气服务暂时不可用，请稍后再试。", "weather");
+      await directReply(place ? `暂时无法确认“${place}”的天气。请告诉我更完整的城市或区县名称，或稍后再试。` : "天气服务暂时不可用，请稍后再试。", "weather");
       return;
     }
     const searchQueries = buildSearchQueries(context, weatherContext);

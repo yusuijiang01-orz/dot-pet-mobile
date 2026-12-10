@@ -33,6 +33,10 @@ node server.mjs
 
 Tunnel 管理器位于 `cloudflare-manager/`；在该目录运行 `npm ci` 后使用其启动脚本。生成素材功能需要单独配置 FreeVideo，本仓库不包含生成模型或 FreeVideo 本体。
 
+## 直接回复
+
+单独问「现在几点了？」会读取 Dot-pet 服务所在电脑的时钟，明确按北京时间回复，不调用聊天模型，也不猜测手机所在地。隔离测试：`node scripts/direct-time-chat-smoke.mjs`。
+
 ## 代码结构
 
 - `server.mjs`：HTTP 服务、登录、会话、模型调用和 FreeVideo 接口。
