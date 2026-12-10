@@ -350,6 +350,7 @@ function mergeSessionLists(left, right) {
         messages.set(key, previous ? {
           ...previous,
           ...item,
+          ...(item.answerRoute == null && previous.answerRoute ? { answerRoute: previous.answerRoute } : {}),
           ...(item.durationMs == null && previous.durationMs != null ? { durationMs: previous.durationMs } : {}),
           ...(item.summary == null && previous.summary ? { summary: previous.summary } : {})
         } : item);
@@ -492,8 +493,20 @@ function formatElapsed(milliseconds) {
 }
 
 function addAnswerDetails(article, options) {
-  if (!Number.isFinite(options.durationMs) || options.durationMs < 0) return;
   const meta = article.querySelector(".message-meta");
+  const route = options.answerRoute;
+  if (route?.model) {
+    const label = document.createElement("span");
+    label.className = "message-answer-route";
+    const engine = { codex: "Codex CLI", compatible: "兼容接口", ollama: "Ollama 直连" }[route.engine];
+    label.textContent = [route.name, route.model, engine, route.switched ? "Auto 回退" : ""].filter(Boolean).join(" · ");
+    const latency = document.createElement("span");
+    latency.textContent = `路由耗时 ${formatElapsed(route.elapsedMs)}`;
+    latency.title = "从开始模型路由到拿到完整答复，含工具及回退等待，不含界面打字动画。";
+    label.append(" · ", latency);
+    meta.append(label);
+  }
+  if (!Number.isFinite(options.durationMs) || options.durationMs < 0) return;
   const button = document.createElement("button");
   button.type = "button";
   button.className = "message-duration";
@@ -745,7 +758,7 @@ function renderConversation() {
       for (let previous = index - 1; previous >= 0; previous -= 1) {
         if (messages[previous].role === "user") { question = messages[previous].text; break; }
       }
-      addMessage("pet", item.text, { time: item.time, durationMs: item.durationMs, summary: item.summary, webSearch: item.webSearch, question, sessionId: activeSession?.id, messageId: item.id });
+      addMessage("pet", item.text, { time: item.time, durationMs: item.durationMs, answerRoute: item.answerRoute, summary: item.summary, webSearch: item.webSearch, question, sessionId: activeSession?.id, messageId: item.id });
     }
   }
   saveSessions();
@@ -1288,6 +1301,7 @@ async function streamReply(messages, contentNode, article, preference, turn, tur
   let visibleReply = "";
   let reply = "";
   let webSearch = null;
+  let answerRoute;
   const animate = () => {
     if (animationTimer !== null || visibleReply.length >= reply.length) return;
     animationTimer = window.setInterval(() => {
@@ -1333,6 +1347,7 @@ async function streamReply(messages, contentNode, article, preference, turn, tur
           animate();
         }
         if (part.done) {
+          answerRoute = part.answerRoute;
           doneReason = part.done_reason || "";
           markResponseFinishing();
         }
@@ -1345,6 +1360,7 @@ async function streamReply(messages, contentNode, article, preference, turn, tur
       if (part.webSearch) webSearch = part.webSearch;
       if (part.message?.content) { reply += part.message.content; startActiveTurnRecoveryPolling(); }
       if (part.done) {
+        answerRoute = part.answerRoute;
         doneReason = part.done_reason || "";
         markResponseFinishing();
       }
@@ -1363,8 +1379,8 @@ async function streamReply(messages, contentNode, article, preference, turn, tur
     renderAssistantMarkdown(contentNode, reply, webSearch);
     article.classList.remove("message--pending");
     const durationMs = Math.round(performance.now() - startedAt);
-    const saved = pushMessage("assistant", reply, turn.assistantMessageId, { durationMs, ...(webSearch ? { webSearch } : {}) });
-    addAnswerDetails(article, { durationMs, question: turn.userMessage.text, answer: reply, sessionId: turn.sessionId, messageId: saved.id });
+    const saved = pushMessage("assistant", reply, turn.assistantMessageId, { durationMs, ...(answerRoute ? { answerRoute } : {}), ...(webSearch ? { webSearch } : {}) });
+    addAnswerDetails(article, { durationMs, answerRoute, question: turn.userMessage.text, answer: reply, sessionId: turn.sessionId, messageId: saved.id });
     addSearchSources(article, webSearch);
     // At this point the HTTP body has ended and the complete answer is saved
     // locally. Release the composer here instead of waiting for the outer
@@ -1737,4 +1753,4 @@ window.setInterval(() => {
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { refreshOnResume(); void refreshAgentTasks(); void refreshDesktopApprovals(); } });
 window.addEventListener("pageshow", () => { refreshOnResume(); void refreshAgentTasks(); void refreshDesktopApprovals(); });
 window.addEventListener("online", refreshOnResume);
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js?v=43", { updateViaCache: "none" }).catch(() => {});
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js?v=44", { updateViaCache: "none" }).catch(() => {});

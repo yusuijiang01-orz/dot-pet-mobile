@@ -56,7 +56,7 @@ try {
     stdio: ["ignore", "ignore", "pipe"],
     env: { ...process.env, DOT_PET_HOST: "127.0.0.1", DOT_PET_PORT: String(port), DOT_PET_AUTH_CONFIG: join(temp, "auth.json"),
       DOT_PET_HISTORY_CONFIG: join(temp, "sessions.json"), DOT_PET_INITIAL_USERNAME: "fixture-user", DOT_PET_INITIAL_PASSWORD: "temporary-fixture-password",
-      DOT_PET_CODEX_ENGINE: "1", DOT_PET_CODEX_CLI: process.execPath, DOT_PET_OLLAMA_URL: `http://127.0.0.1:${upstreamPort}`, DOT_PET_OLLAMA_SEPARATE_MACHINE: "1" }
+      DOT_PET_CODEX_ENGINE: "1", DOT_PET_CODEX_MODEL: "fixture-codex:9b", DOT_PET_CODEX_CLI: process.execPath, DOT_PET_OLLAMA_URL: `http://127.0.0.1:${upstreamPort}`, DOT_PET_OLLAMA_SEPARATE_MACHINE: "1" }
   });
   let stderr = "";
   child.stderr.on("data", chunk => { stderr = (stderr + chunk).slice(-3000); });
@@ -110,6 +110,10 @@ try {
       final = event;
       const saved = await sessionFor(first.sessionId);
       assert.deepEqual(saved.messages.map(message => message.id), [first.userMessage.id, first.assistantMessageId]);
+      assert.deepEqual(saved.messages.at(-1).answerRoute, final.answerRoute);
+      assert.deepEqual(final.answerRoute, { engine: "codex", model: "fixture-codex:9b",
+        switched: false, elapsedMs: final.answerRoute.elapsedMs });
+      assert(Number.isInteger(final.answerRoute.elapsedMs) && final.answerRoute.elapsedMs >= 0);
     }
     if (done) break;
   }

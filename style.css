@@ -95,6 +95,8 @@ button { color: inherit; }
 .message-body { min-width: 0; max-width: min(78%, 660px); }
 .message--user .message-body { text-align: right; }
 .message-meta { display: flex; align-items: baseline; gap: 8px; margin: 0 4px 6px; color: var(--muted); font-size: 11px; }
+.message-answer-route { flex-basis: 100%; overflow-wrap: anywhere; }
+.message-meta:has(.message-answer-route) { flex-wrap: wrap; row-gap: 4px; }
 .message-meta strong { color: #687681; font-size: 12px; font-weight: 600; }
 .message--user .message-meta { justify-content: flex-end; }
 .message-duration { appearance: none; padding: 0; border: 0; background: transparent; color: #92999b; font: inherit; cursor: pointer; }
